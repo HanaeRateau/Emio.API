@@ -252,10 +252,13 @@ class PositionEstimation:
         if ids is None:
             emiologger.error(f"Frame {self.count_calibration_frames}: No Aruco markers detected")
             return False
+
+        # OpenCV 4 returns the ids with the shape (N, 1) but OpenCV 5 returns (N,): always use (N, 1)
+        ids = np.asarray(ids).reshape(-1, 1)
         if len(ids)>1:
             emiologger.error(f"Frame {self.count_calibration_frames}: More than one Aruco marker detected")
             return False
-        if ids[0] != 672: # ID of the Aruco marker provided with Emio
+        if int(ids[0][0]) != 672: # ID of the Aruco marker provided with Emio
             emiologger.error(f"Frame {self.count_calibration_frames}: Aruco marker ID is not 672: {ids}")
             return False
         
