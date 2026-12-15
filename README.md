@@ -22,7 +22,6 @@ The Emio API provides the `EmioAPI` class, which can be used to control the Emio
 You can look at the [motors_example.py](motors_example.py) file for a simple example of how to use the API to control the motors of the Emio robot.
 To control the camera, look at the [camera_example.py](exampes/camera_example.py) file or [multiprocess_camera_example.py](examples/multiprocess_camera_example.py).
 
-When showing the DearPyGui camera feed, create the camera from a guarded entry point (`if __name__ == "__main__":`) because the GUI runs in a spawned process.
 
 
 Simple example thaht sets the angles of the motors to 0 radians, waits for 1 second, and then prints the status of the robot:
