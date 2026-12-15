@@ -181,11 +181,16 @@ class DepthCamera:
 
     def create_feed_windows(self):
         """
-        Creates the GUI thread and the camera feed window. The GUI thread is created only once and the camera feed window is created in the GUI thread. The camera feed window is updated in the main thread."""
+        Starts the GUI process and creates a CameraFeedWindow in it. Frames and parameter updates are exchanged with the GUI process."""
 
-        self.gui_object = EmioAPIGUI.start_in_thread()
-        self.gui_window = EmioAPIGUI.add_camera_feed(trackbarParams=self.parameter, save_callback=lambda: json.dump(self.parameter, open(CONFIG_FILENAME, 'w')))
+        self.gui_object = EmioAPIGUI.start_in_process(trackbarParams=self.parameter)
+        self.gui_window = EmioAPIGUI.add_camera_feed(trackbarParams=self.parameter, save_callback=self._save_camera_parameters)
         """ EmioAPIGUI._CameraFeedWindow object. """
+
+    def _save_camera_parameters(self):
+        self.parameter.update(dict(self.gui_window.trackbarParams))
+        with open(CONFIG_FILENAME, 'w') as fp:
+            json.dump(self.parameter, fp)
 
 
     def quit(self):
@@ -266,8 +271,12 @@ class DepthCamera:
 
 
     def get_frame(self):
-        # Wait for a coherent pair of frames: depth and color
+        if ( self.gui_object and getattr(self.gui_object, "mode", None) == "process"
+            and self.gui_object.shared_state.stop.value ):
+            self.close()
+            raise SystemExit(0)
 
+        # Wait for a coherent pair of frames: depth and color
         frames = self.pipeline.wait_for_frames()
 
         depth_frame = frames.get_depth_frame()
@@ -295,6 +304,9 @@ class DepthCamera:
 
         # if frame is read correctly ret is True
         with self.lock:
+            if self.show_video_feed and getattr(self.gui_object, "mode", None) == "process":
+                self.parameter.update(self.gui_window.trackbarParams)
+
             self.hsvFrame = cv.cvtColor(self.frame, cv.COLOR_BGR2HSV)
 
             # color definition

@@ -23,6 +23,7 @@ You can look at the [motors_example.py](motors_example.py) file for a simple exa
 To control the camera, look at the [camera_example.py](exampes/camera_example.py) file or [multiprocess_camera_example.py](examples/multiprocess_camera_example.py).
 
 
+
 Simple example thaht sets the angles of the motors to 0 radians, waits for 1 second, and then prints the status of the robot:
 ```python
 from emioapi import emio

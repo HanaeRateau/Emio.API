@@ -1,5 +1,6 @@
 from typing import Final, Tuple
 from types import SimpleNamespace
+from multiprocessing import get_context
 import sys
 
 import dearpygui.dearpygui as dpg
@@ -9,10 +10,49 @@ import numpy as np
 from emioapi._logging_config import emiologger
 
 
+def _gui_process_worker(shared_state, ready_event):
+    gui = EmioAPIGUI()
+    gui._camera_feed_window = gui._CameraFeedWindow(
+        shared_state.parameters,
+        save_requested=shared_state.save_requested,
+        stop_requested=shared_state.stop,
+    )
+    ready_event.set()
+    gui.run_loop(shared_state)
+
+
+class _GUIProcessHandle:
+    def __init__(self, process):
+        self._process = process
+
+    def is_running(self):
+        return self._process.is_alive()
+
+
+class _ProcessCameraFeedWindow:
+    def __init__(self, shared_state, save_callback):
+        self.shared_state = shared_state
+        self.trackbarParams = shared_state.parameters
+        self.save_callback = save_callback
+
+    def set_frames(self, rgb, depth, mask, hsv):
+        self.shared_state.frames.value = (rgb, depth, mask, hsv)
+        self.shared_state.frame_version.value += 1
+        if self.shared_state.save_requested.value:
+            self.shared_state.save_requested.value = False
+            if self.save_callback is None:
+                emiologger.warning("Parameters not saved. No callback given at init.")
+            else:
+                self.save_callback()
+
+    def close(self):
+        self.shared_state.stop.value = True
+
+
 class EmioAPIGUI():
     """
         This class is used to create a GUI for the Emio API. 
-        The GUI is created in a separate thread and the main thread is used to update the camera frames.
+        The GUI can run in a separate process, with camera frames sent to it from the caller.
         It uses DearPyGui to create a window that displays the camera feed and allows the user to adjust parameters using trackbars.
         The camera feed is displayed in tabs, and the user can switch between different camera feeds if multiple cameras are connected.
         You need to feed the camera frames to the GUI using the `set_frames` method of the `_CameraFeedWindow` class returned by the `add_camera_feed` method of this class.
@@ -59,14 +99,68 @@ class EmioAPIGUI():
             emiologger.warning(f"EmioAPIGUI thread is already running in a thread.")
 
         return EmioAPIGUI.gui
+
+    @staticmethod
+    def start_in_process(trackbarParams={}, save_callback=None):
+        if EmioAPIGUI.gui.gui_thread is None:
+            context = get_context("spawn")
+            manager = context.Manager()
+            shared_state = SimpleNamespace(
+                frames=manager.Value("i", (None, None, None, None)),
+                frame_version=manager.Value("i", 0),
+                parameters=manager.dict(trackbarParams),
+                save_requested=manager.Value("b", False),
+                stop=manager.Value("b", False),
+            )
+            ready_event = context.Event()
+            process = context.Process(
+                target=_gui_process_worker,
+                args=(shared_state, ready_event),
+                daemon=True,
+            )
+            try:
+                process.start()
+            except Exception:
+                manager.shutdown()
+                raise
+            if not ready_event.wait(timeout=EmioAPIGUI._TIMEOUT_THREAD):
+                if process.is_alive():
+                    process.terminate()
+                    process.join()
+                manager.shutdown()
+                raise TimeoutError("Could not open EmioAPIGUI process in time.")
+
+            EmioAPIGUI.gui.gui_thread = process
+            EmioAPIGUI.gui.gui_handle = _GUIProcessHandle(process)
+            EmioAPIGUI.gui.manager = manager
+            EmioAPIGUI.gui.shared_state = shared_state
+            EmioAPIGUI.gui.mode = "process"
+            emiologger.debug(f"Started EmioAPIGUI inside a process {EmioAPIGUI.gui.gui_thread}.")
+        else:
+            emiologger.warning("EmioAPIGUI is already running.")
+
+        return EmioAPIGUI.gui
     
 
     @staticmethod
     def add_camera_feed(trackbarParams={}, save_callback=None):
+        if getattr(EmioAPIGUI.gui, "mode", None) == "process":
+            if not EmioAPIGUI.gui.gui_thread.is_alive():
+                raise RuntimeError("EmioAPIGUI process is not running.")
+            if EmioAPIGUI.windowCount:
+                raise RuntimeError("Only one camera feed is supported in process mode.")
+
+            shared_state = EmioAPIGUI.gui.shared_state
+            shared_state.parameters.update(trackbarParams)
+            EmioAPIGUI.windowCount += 1
+            return _ProcessCameraFeedWindow(shared_state, save_callback)
+
         return EmioAPIGUI._CameraFeedWindow(trackbarParams, save_callback)
     
 
     def __init__(self):
+        self._camera_feed_window = None
+        self._last_frame_version = -1
         try:
             if EmioAPIGUI.windowCount==0:
                 dpg.create_context()
@@ -82,8 +176,13 @@ class EmioAPIGUI():
             raise(e)
     
 
-    def run_loop(self):
-        while self.is_running():
+    def run_loop(self, shared_state=None):
+        while self.is_running() and not (shared_state and shared_state.stop.value):
+            if shared_state is not None:
+                frame_version = shared_state.frame_version.value
+                if self._camera_feed_window is not None and frame_version != self._last_frame_version:
+                    self._camera_feed_window.set_frames(*shared_state.frames.value)
+                    self._last_frame_version = frame_version
             dpg.render_dearpygui_frame()
 
         emiologger.debug("Closing GUI...")
@@ -102,7 +201,7 @@ class EmioAPIGUI():
         It displays four frames: RGB, Depth, Mask and HSV.
         The class also creates trackbars for the parameters passed in the trackbarParams dictionary."""
 
-        def __init__(self, trackbarParams={}, save_callback=None, label=""):
+        def __init__(self, trackbarParams={}, save_callback=None, label="", save_requested=None, stop_requested=None):
             self.window_id = str(EmioAPIGUI.windowCount)
             self.window_label = label if label else f"Window {self.window_id}"
             self.window_tag = f"{self.window_label}_{self.window_id}"
@@ -116,6 +215,8 @@ class EmioAPIGUI():
             self.images_scale = 0.6
 
             self.save_callback = save_callback
+            self.save_requested = save_requested
+            self.stop_requested = stop_requested
 
 
             # Textures for camera frames
@@ -142,7 +243,7 @@ class EmioAPIGUI():
                                 dpg.add_button(label="Close", callback=lambda: dpg.delete_item(self.window_tag) or dpg.stop_dearpygui(), tag=f"TAG_CLOSEBUTTON{self.window_id}")
                                 with dpg.tooltip(f"TAG_CLOSEBUTTON{self.window_id}"):
                                     dpg.add_text("Close the window but Emio.API keeps running")
-                                dpg.add_button(label="Close & Stop", callback=lambda sender, app_data, user_data: dpg.stop_dearpygui() or sys.exit(0), tag=f"TAG_QUITBUTTON{self.window_id}")
+                                dpg.add_button(label="Close & Stop", callback=self.stop_api, tag=f"TAG_QUITBUTTON{self.window_id}")
                                 with dpg.tooltip(f"TAG_QUITBUTTON{self.window_id}"):
                                     dpg.add_text("Close the window and stop Emio.API")
 
@@ -162,7 +263,7 @@ class EmioAPIGUI():
                         dpg.add_text(default_value="HSV")
                         dpg.add_image(EmioAPIGUI.TAG_HSVTEXTURE+self.window_id, width=width, height=height)
 
-            EmioAPIGUI.windowCount=+1
+            EmioAPIGUI.windowCount += 1
 
 
         @property
@@ -177,10 +278,20 @@ class EmioAPIGUI():
 
 
         def save_params(self):
+            if self.save_requested is not None:
+                self.save_requested.value = True
+                return
             if self.save_callback is None:
                 emiologger.warning("Parameters not  saved. No callback given at init.")
             else:
                 self.save_callback()
+
+        def stop_api(self, sender=None, app_data=None, user_data=None):
+            if self.stop_requested is not None:
+                self.stop_requested.value = True
+            dpg.stop_dearpygui()
+            if self.stop_requested is None:
+                sys.exit(0)
 
 
         def on_change(self, sender_data, app_data):
