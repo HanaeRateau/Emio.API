@@ -249,7 +249,7 @@ class PositionEstimation:
 
         (corners, ids, rejected) = detector.detectMarkers(thresh_image)
 
-        if ids is None:
+        if ids:
             emiologger.error(f"Frame {self.count_calibration_frames}: No Aruco markers detected")
             return False
 
