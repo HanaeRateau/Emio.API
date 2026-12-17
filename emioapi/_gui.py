@@ -1,6 +1,7 @@
 from typing import Final, Tuple
 from types import SimpleNamespace
-from multiprocessing import get_context
+from multiprocessing import get_context, set_executable
+import os
 import sys
 
 import dearpygui.dearpygui as dpg
@@ -9,6 +10,11 @@ import numpy as np
 
 from emioapi._logging_config import emiologger
 
+def _configure_spawn_executable():
+    if sys.platform == "win32":
+        python_executable = os.path.join(sys.prefix, "python.exe")
+        if os.path.isfile(python_executable):
+            set_executable(python_executable)
 
 def _gui_process_worker(shared_state, ready_event):
     gui = EmioAPIGUI()
@@ -103,6 +109,7 @@ class EmioAPIGUI():
     @staticmethod
     def start_in_process(trackbarParams={}, save_callback=None):
         if EmioAPIGUI.gui.gui_thread is None:
+            _configure_spawn_executable() # check and set the python executable on windows to the correct one
             context = get_context("spawn")
             manager = context.Manager()
             shared_state = SimpleNamespace(
