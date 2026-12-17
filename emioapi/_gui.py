@@ -195,7 +195,7 @@ class EmioAPIGUI():
         emiologger.debug("Closing GUI...")
         self.context_exists = False 
         dpg.destroy_context()
-        emiologger.warning("EmioAPIGUI is closed but EmioAPI is still running!")
+        emiologger.warning("EmioAPIGUI is closed but EmioAPI is still running")
 
 
     def is_running(self):

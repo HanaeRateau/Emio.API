@@ -15,7 +15,7 @@ on:
     branches:
       - main
   schedule:
-    - cron: '0 3 * * *' # nightly job at 3am UTC
+    - cron: '0 0 * * SUN' 
 
 permissions:
   contents: read
@@ -94,32 +94,6 @@ jobs:
           files: |
             artifacts/dist/*
             artifacts/emio-api.md
-            
-          
-  publish-to-testpypi:
-     name: Publish Python 🐍 distribution 📦 to TestPyPI
-     needs:
-       - build
-     runs-on: ubuntu-latest
-     if: startsWith(github.ref, 'refs/tags/v') # publish only if tag strats with 'v'
-     environment:
-       name: testpypi-emioapi
-       url: https://test.pypi.org/p/emioapi
-     permissions:
-       id-token: write  # IMPORTANT: mandatory for trusted publishing
-
-     steps:
-     - name: Download all the dists
-       uses: actions/download-artifact@v4
-       with:
-         name: release-dists
-         path: artifacts/
-         
-     - name: Publish distribution 📦 to TestPyPI
-       uses: pypa/gh-action-pypi-publish@release/v1
-       with:
-         repository-url: https://test.pypi.org/legacy/
-         packages-dir: artifacts/dist
           
   pypi-publish:
     name: Publish Python 🐍 distribution 📦 to PyPI
@@ -132,7 +106,6 @@ jobs:
       url: https://pypi.org/p/emioapi
     permissions:
       id-token: write # IMPORTANT: this permission is mandatory for trusted publishing
-
 
     steps:
       - name: Download artifacts

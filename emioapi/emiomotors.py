@@ -65,7 +65,7 @@ class EmioMotors(DynamixelMotors):
     def open(self, device_name: str = None, multi_turn: bool = False) -> bool:
         super_res = super().open(device_name, multi_turn)
 
-        # If the security temperature of the motors is not set, set it to 45 degress Celsius
+        # If the security temperature of the motors is not set, set it to 53 degress Celsius
         if self.temp_limits != [53] * 4:
             self.torque = False
             self.temp_limits = [53] * 4

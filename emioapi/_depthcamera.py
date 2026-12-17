@@ -181,7 +181,7 @@ class DepthCamera:
 
     def create_feed_windows(self):
         """
-        Starts the GUI process and creates a feed proxy. Frames and parameter updates are exchanged with the GUI process."""
+        Starts the GUI process and creates a CameraFeedWindow in it. Frames and parameter updates are exchanged with the GUI process."""
 
         self.gui_object = EmioAPIGUI.start_in_process(trackbarParams=self.parameter)
         self.gui_window = EmioAPIGUI.add_camera_feed(trackbarParams=self.parameter, save_callback=self._save_camera_parameters)
