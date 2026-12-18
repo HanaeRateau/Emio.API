@@ -73,7 +73,6 @@ class DepthCamera:
     frameWindow = None
     hsvWindow = None
     depthWindow = None
-    rootWindow = None
     hsvFrame = None
     maskFrame = None
     frame: np.ndarray = None
@@ -197,9 +196,7 @@ class DepthCamera:
         for window in [self.maskWindow, self.frameWindow, self.hsvWindow, self.depthWindow]:
             if window is not None:
                 window.closed()
-        self.rootWindow.destroy()
         self.show_video_feed = False
-        self.rootWindow = None
 
     def init_realsense(self):
         # Configure depth and color streams
@@ -370,18 +367,5 @@ class DepthCamera:
             self.initialized = False
             if self.pipeline:
                 self.pipeline.stop()
-            if self.rootWindow:
-                self.rootWindow.destroy()
         except:
             pass
-
-
-    def run_loop(self):
-        while True:
-            if self.rootWindow is None or not self.rootWindow.winfo_exists():
-                break
-            if self.show_video_feed:
-                self.rootWindow.update()
-            self.update()
-
-        self.close()

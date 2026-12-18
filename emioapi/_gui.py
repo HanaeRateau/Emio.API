@@ -11,10 +11,14 @@ import numpy as np
 from emioapi._logging_config import emiologger
 
 def _configure_spawn_executable():
+    python_executable = None
     if sys.platform == "win32":
         python_executable = os.path.join(sys.prefix, "python.exe")
-        if os.path.isfile(python_executable):
-            set_executable(python_executable)
+    if sys.platform == "darwin":
+        python_executable = os.path.join(sys.prefix, "bin", "python")
+
+    if python_executable and os.path.isfile(python_executable):
+        set_executable(python_executable)
 
 def _gui_process_worker(shared_state, ready_event):
     gui = EmioAPIGUI()
